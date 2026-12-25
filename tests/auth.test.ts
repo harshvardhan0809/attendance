@@ -28,10 +28,11 @@ vi.stubEnv("ADMIN_USERNAME", "admin");
 vi.stubEnv("ADMIN_PASSWORD_HASH_B64", Buffer.from(HASH).toString("base64"));
 vi.stubEnv("SESSION_SECRET", Buffer.alloc(32, 7).toString("base64"));
 vi.stubEnv("ATTENDANCE_START_DATE", "2026-12-20");
+vi.stubEnv("DATABASE_URL", "postgresql://unused@localhost/unused");
 
 const { seededDb } = await import("./helpers");
 const db = await seededDb();
-vi.doMock("@/lib/db", () => ({ getDb: async () => db }));
+vi.doMock("@/lib/db", () => ({ getDb: () => db }));
 const actions = await import("@/app/actions");
 const { loginAction, logoutAction } = await import("@/app/login/actions");
 const { attendance, loginAttempts } = await import("@/lib/db/schema");
@@ -121,13 +122,13 @@ describe("without a session", () => {
   });
   it.each(Object.keys(valid))("%s is rejected and changes nothing", async (name) => {
     const { employees } = await import("@/lib/db/schema");
-    const before = await db.select().from(employees).all();
+    const before = await db.select().from(employees) ;
     for (const cookie of [null, "forged"]) {
       if (cookie) jar.set("attendance_session", cookie);
       expect(await all[name](valid[name])).toMatchObject({ ok: false, error: expect.stringContaining("logged out") });
     }
-    expect(await db.select().from(employees).all()).toEqual(before);
-    expect(await db.select().from(attendance).all()).toEqual([]);
+    expect(await db.select().from(employees)).toEqual(before);
+    expect(await db.select().from(attendance)).toEqual([]);
   });
   it("export routes return 401", async () => {
     expect((await monthRoute.GET(new Request("http://x/?month=2026-12"))).status).toBe(401);
@@ -184,18 +185,20 @@ describe("env", () => {
       for (const name of ["ADMIN_PASSWORD_HASH_B64", "SESSION_SECRET", "ATTENDANCE_START_DATE"]) expect(message).toContain(name);
     }
   });
-  it("refuses a local database file on Vercel, and a hosted one without a token", () => {
+  it("accepts a Postgres address and refuses anything else, without showing it", () => {
     const good = {
       ADMIN_USERNAME: "admin",
       ADMIN_PASSWORD_HASH_B64: Buffer.from(HASH).toString("base64"),
       SESSION_SECRET: Buffer.alloc(32, 7).toString("base64"),
       ATTENDANCE_START_DATE: "2026-12-20",
     };
-    expect(parseEnv(good).database.url).toBe("file:./data/attendance.db");
-    expect(() => parseEnv({ ...good, VERCEL: "1" })).toThrow(/TURSO_DATABASE_URL must be a Turso/);
-    const hosted = { ...good, VERCEL: "1", TURSO_DATABASE_URL: "libsql://x.turso.io" };
-    expect(() => parseEnv(hosted)).toThrow(/TURSO_AUTH_TOKEN is missing/);
-    expect(parseEnv({ ...hosted, TURSO_AUTH_TOKEN: "t" }).database.authToken).toBe("t");
+    const url = "postgresql://postgres.abc:hidden-pw@example.com:6543/postgres";
+    expect(parseEnv({ ...good, DATABASE_URL: url }).databaseUrl).toBe(url);
+    expect(() => parseEnv(good)).toThrow(/DATABASE_URL is missing/);
+    for (const bad of ["https://hidden-pw.supabase.co", "postgresql://postgres.abc:[YOUR-PASSWORD]@example.com:6543/postgres"]) {
+      expect(() => parseEnv({ ...good, DATABASE_URL: bad })).toThrow(/DATABASE_URL (must be|still contains)/);
+      expect(() => parseEnv({ ...good, DATABASE_URL: bad })).not.toThrow(/hidden-pw/);
+    }
   });
   it("reports missing variables", () => {
     expect(() => parseEnv({})).toThrow(/ADMIN_USERNAME is missing/);

@@ -15,7 +15,7 @@ export async function loginAction(_previous: LoginState, form: FormData): Promis
   const parsed = loginSchema.safeParse({ username: form.get("username"), password: form.get("password") });
   // Malformed input goes through the same path as a wrong password.
   const { username, password } = parsed.success ? parsed.data : { username: "", password: "" };
-  const result = await attemptLogin(await getDb(), getEnv(), username, password);
+  const result = await attemptLogin(getDb(), getEnv(), username, password);
   if (!result.ok) {
     return {
       error:

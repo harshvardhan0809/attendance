@@ -22,7 +22,7 @@ function assertOpenDate(date: DateKey, startDate: DateKey) {
 export async function getRows(db: Db, from: DateKey, to: DateKey): Promise<Row[]> {
   const inRange = between(attendance.date, from, to);
   const marked = db.select({ id: attendance.employeeId }).from(attendance).where(inRange);
-  const [people, found] = await db.batch([
+  const [people, found] = await Promise.all([
     db
       .select()
       .from(employees)
@@ -56,7 +56,8 @@ export async function setMark(
 ) {
   const { employeeId, date, status } = input;
   assertOpenDate(date, startDate);
-  if (!(await db.select({ id: employees.id }).from(employees).where(eq(employees.id, employeeId)).get())) {
+  const [person] = await db.select({ id: employees.id }).from(employees).where(eq(employees.id, employeeId));
+  if (!person) {
     throw new UserError("That employee no longer exists. Reload the page.");
   }
   if (status === null) {

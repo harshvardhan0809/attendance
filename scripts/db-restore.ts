@@ -1,33 +1,21 @@
 import fs from "node:fs";
 import readline from "node:readline/promises";
-import { attendance, employees } from "../lib/db/schema";
-import { isLocalUrl } from "../lib/db/open";
-import { databaseSettings, openMigrated, run } from "./database";
+import { exportData, importData, readBackup } from "../lib/db/copy";
+import { withDatabase } from "./database";
 
-const chunks = <T>(rows: T[]) => Array.from({ length: Math.ceil(rows.length / 500) }, (_, i) => rows.slice(i * 500, i * 500 + 500));
-
-run(async () => {
+withDatabase(async (db) => {
   const file = process.argv[2];
-  if (!file || !fs.existsSync(file)) throw new Error("Give a backup file: npm run db:restore -- data/backups/<file>.db");
-  const settings = databaseSettings();
-  const source = await openMigrated({ url: `file:${file}` });
-  const target = await openMigrated(settings);
-  const [people, marks] = await source.batch([source.select().from(employees), source.select().from(attendance)]);
+  if (!file || !fs.existsSync(file)) throw new Error("Give a backup file: npm run db:restore -- data/backups/<file>.json");
+  const backup = readBackup(fs.readFileSync(file, "utf8"));
+  const current = await exportData(db);
+  const size = (b: typeof backup) => `${b.employees.length} employees and ${b.attendance.length} marks`;
 
-  const where = isLocalUrl(settings.url) ? "the local database" : `the hosted database ${new URL(settings.url).host}`;
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const answer = await rl.question(
-    `Replace everything in ${where} with ${people.length} employees and ${marks.length} marks? (y/N) `,
+    `The database has ${size(current)}. Replace them with ${size(backup)} from the backup? (y/N) `,
   );
   rl.close();
   if (!/^y(es)?$/i.test(answer.trim())) return console.log("Nothing was changed.");
-
-  // One batch is one transaction: if any part fails, the old data stays.
-  await target.batch([
-    target.delete(attendance),
-    target.delete(employees),
-    ...chunks(people).map((rows) => target.insert(employees).values(rows)),
-    ...chunks(marks).map((rows) => target.insert(attendance).values(rows)),
-  ]);
+  await importData(db, backup);
   console.log("Restored.");
 });

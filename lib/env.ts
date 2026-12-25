@@ -1,8 +1,15 @@
 import { z } from "zod";
 import { isValidDate } from "./dates";
-import type { DatabaseSettings } from "./db/open";
 
 const BCRYPT_COST_12 = /^\$2[aby]\$12\$[./A-Za-z0-9]{53}$/;
+
+export const databaseUrlSchema = z
+  .string("is missing")
+  .refine(
+    (value) => /^postgres(ql)?:\/\/[^/]/.test(value) && URL.canParse(value),
+    "must be a Postgres address starting with postgresql://",
+  )
+  .refine((value) => !/\[|\]/.test(value), "still contains the [YOUR-PASSWORD] placeholder");
 
 // Every rule has its own message so that no zod default can echo a value.
 const envSchema = z.object({
@@ -15,21 +22,7 @@ const envSchema = z.object({
     .string("is missing")
     .refine((s) => Buffer.from(s, "base64").length >= 32, "must be at least 32 random bytes, base64-encoded"),
   ATTENDANCE_START_DATE: z.string("is missing").refine(isValidDate, "must be a real date written as YYYY-MM-DD"),
-  TURSO_DATABASE_URL: z
-    .string()
-    .regex(/^(file:|libsql:|https:|http:\/\/(localhost|127\.0\.0\.1)[:/])./, "must start with libsql:, https: or file:")
-    .default("file:./data/attendance.db"),
-  TURSO_AUTH_TOKEN: z.string().optional(),
-  VERCEL: z.string().optional(),
-}).superRefine((env, ctx) => {
-  const { TURSO_DATABASE_URL: url, TURSO_AUTH_TOKEN: token } = env;
-  // Vercel has no lasting disk: a local file there would silently lose every mark.
-  if (env.VERCEL && url.startsWith("file:")) {
-    ctx.addIssue({ code: "custom", path: ["TURSO_DATABASE_URL"], message: "must be a Turso database URL on Vercel" });
-  }
-  if (/^(libsql|https):/.test(url) && !token) {
-    ctx.addIssue({ code: "custom", path: ["TURSO_AUTH_TOKEN"], message: "is missing" });
-  }
+  DATABASE_URL: databaseUrlSchema,
 });
 
 export type Env = {
@@ -37,7 +30,7 @@ export type Env = {
   passwordHash: string;
   sessionSecret: string;
   startDate: string;
-  database: DatabaseSettings;
+  databaseUrl: string;
 };
 
 export class EnvError extends Error {}
@@ -58,7 +51,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     passwordHash: env.ADMIN_PASSWORD_HASH_B64,
     sessionSecret: env.SESSION_SECRET,
     startDate: env.ATTENDANCE_START_DATE,
-    database: { url: env.TURSO_DATABASE_URL, authToken: env.TURSO_AUTH_TOKEN },
+    databaseUrl: env.DATABASE_URL,
   };
 }
 

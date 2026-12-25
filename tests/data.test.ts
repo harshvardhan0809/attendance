@@ -2,6 +2,7 @@ import readXlsxFile from "read-excel-file/node";
 import { beforeEach, describe, expect, it } from "vitest";
 import { getMonthRows, getSummary, markAllPresent, setMark, undoMarkAllPresent } from "@/lib/attendance";
 import { visibleDates } from "@/lib/dates";
+import { exportData, importData, readBackup } from "@/lib/db/copy";
 import type { Db } from "@/lib/db/open";
 import { attendance } from "@/lib/db/schema";
 import { SEED_NAMES, seedEmployees } from "@/lib/db/seed";
@@ -22,7 +23,7 @@ describe("seed", () => {
     expect(await names()).toEqual(["Sandeep", "Sushil", "Atul", "Satender", "Sonu"]);
     expect(await seedEmployees(db)).toBe(0);
     expect(await names()).toEqual(SEED_NAMES);
-    expect(await db.select().from(attendance).all()).toEqual([]);
+    expect(await db.select().from(attendance)).toEqual([]);
   });
   it("does not bring back a name that was changed", async () => {
     await people.updateEmployee(db, { id: 5, name: "Sonu Kumar", employeeCode: null, department: null });
@@ -36,14 +37,14 @@ describe("marks", () => {
     await expect(mark(1, "2026-12-19", "P")).rejects.toThrow(/starts on 2026-12-20/);
     await expect(markAllPresent(db, START, "2026-12-19")).rejects.toThrow(/starts on 2026-12-20/);
     await mark(1, "2026-12-20", "P");
-    expect(await db.select().from(attendance).all()).toMatchObject([{ employeeId: 1, date: "2026-12-20", status: "P" }]);
+    expect(await db.select().from(attendance)).toMatchObject([{ employeeId: 1, date: "2026-12-20", status: "P" }]);
   });
   it("replaces and clears a mark without duplicates", async () => {
     await mark(1, "2026-12-21", "P");
     await mark(1, "2026-12-21", "A");
-    expect(await db.select().from(attendance).all()).toMatchObject([{ status: "A" }]);
+    expect(await db.select().from(attendance)).toMatchObject([{ status: "A" }]);
     await mark(1, "2026-12-21", null);
-    expect(await db.select().from(attendance).all()).toEqual([]);
+    expect(await db.select().from(attendance)).toEqual([]);
   });
   it("rejects an unknown employee", async () => {
     await expect(mark(99, "2026-12-21", "P")).rejects.toThrow(/no longer exists/);
@@ -92,6 +93,21 @@ describe("employees", () => {
       skipped: ["sonu", "asha"],
     });
     expect((await names()).slice(-2)).toEqual(["Asha", "Ravi"]);
+  });
+});
+
+describe("backup", () => {
+  it("restores everything, and new employees still get a fresh id", async () => {
+    await mark(1, "2026-12-20", "HD");
+    await people.setEmployeeActive(db, 5, false);
+    const saved = await exportData(db);
+    await people.addEmployee(db, { name: "Temporary", employeeCode: null, department: null });
+    await mark(1, "2026-12-20", "A");
+    await importData(db, readBackup(JSON.stringify(saved)));
+    expect(await exportData(db)).toEqual(saved);
+    await people.addEmployee(db, { name: "Asha", employeeCode: null, department: null });
+    expect((await people.listEmployees(db)).at(-1)).toMatchObject({ id: 6, name: "Asha" });
+    expect(() => readBackup("{}")).toThrow(/not a valid/);
   });
 });
 

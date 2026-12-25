@@ -26,7 +26,7 @@ export default async function SummaryPage({
   const range = { from: text(params.from, fallback.from), to: text(params.to, fallback.to) };
   const parsed = rangeSchema(startDate).safeParse(range);
 
-  const summary = parsed.success ? await getSummary(await getDb(), range.from, range.to) : null;
+  const summary = parsed.success ? await getSummary(getDb(), range.from, range.to) : null;
 
   return (
     <PageShell>

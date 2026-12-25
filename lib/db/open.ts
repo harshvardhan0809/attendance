@@ -1,31 +1,25 @@
-import fs from "node:fs";
-import path from "node:path";
-import type { LibSQLDatabase } from "drizzle-orm/libsql";
-import { migrate } from "drizzle-orm/libsql/migrator";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { migrate } from "drizzle-orm/postgres-js/migrator";
+import postgres from "postgres";
 import * as schema from "./schema";
 
-export type Db = LibSQLDatabase<typeof schema>;
-export type DatabaseSettings = { url: string; authToken?: string };
+/** Any Postgres driver: postgres.js in the app, PGlite in the tests. */
+export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 
-export const isLocalUrl = (url: string) => url.startsWith("file:") || url === ":memory:";
+export const MIGRATIONS = { migrationsFolder: "./drizzle" };
 
-/**
- * Opens a local SQLite file, or a hosted Turso database over HTTPS.
- * Each driver is loaded only when needed, so the native one never runs on Vercel.
- */
-export async function openDatabase({ url, authToken }: DatabaseSettings): Promise<Db> {
-  if (!isLocalUrl(url)) {
-    const { drizzle } = await import("drizzle-orm/libsql/web");
-    return drizzle({ connection: { url, authToken }, schema });
-  }
-  if (url.startsWith("file:")) {
-    const directory = path.dirname(path.resolve(/* turbopackIgnore: true */ url.slice("file:".length)));
-    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  }
-  const { drizzle } = await import("drizzle-orm/libsql/node");
-  const db = drizzle({ connection: { url }, schema });
-  await db.run("PRAGMA foreign_keys = ON");
-  return db;
+export function openDatabase(url: string) {
+  const local = ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
+  const client = postgres(url, {
+    ssl: local ? false : "require",
+    // Supabase's transaction pooler does not support prepared statements.
+    prepare: false,
+    max: 3,
+    idle_timeout: 20,
+    connect_timeout: 15,
+    onnotice: () => {},
+  });
+  const db = drizzle(client, { schema });
+  return { db, migrate: () => migrate(db, MIGRATIONS), close: () => client.end() };
 }
-
-export const migrateDatabase = (db: Db) => migrate(db, { migrationsFolder: "./drizzle" });

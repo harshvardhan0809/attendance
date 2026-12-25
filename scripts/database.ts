@@ -1,27 +1,25 @@
 import fs from "node:fs";
 import { parseEnv } from "node:util";
-import { migrateDatabase, openDatabase } from "../lib/db/open";
+import { databaseUrlSchema } from "../lib/env";
+import { openDatabase, type Db } from "../lib/db/open";
 
-/** The database the app uses: environment first, then .env.local, then the default local file. */
-export function databaseSettings() {
-  const local: NodeJS.Dict<string> = fs.existsSync(".env.local") ? parseEnv(fs.readFileSync(".env.local", "utf8")) : {};
-  const url = process.env.TURSO_DATABASE_URL || local.TURSO_DATABASE_URL;
-  if (!url && process.env.VERCEL) throw new Error("TURSO_DATABASE_URL is missing. Connect a Turso database in Vercel.");
-  return {
-    url: url || "file:./data/attendance.db",
-    authToken: process.env.TURSO_AUTH_TOKEN || local.TURSO_AUTH_TOKEN,
-  };
-}
-
-export async function openMigrated(settings: { url: string; authToken?: string }) {
-  const db = await openDatabase(settings);
-  await migrateDatabase(db);
-  return db;
-}
-
-export function run(task: () => Promise<void>) {
-  task().catch((error) => {
-    console.error(`Failed: ${error instanceof Error ? error.message : error}`);
-    process.exit(1);
-  });
+/** Runs a task on the app's database, with migrations applied. DATABASE_URL comes from the environment or .env.local. */
+export async function withDatabase(task: (db: Db) => Promise<void>) {
+  try {
+    const local: NodeJS.Dict<string> = fs.existsSync(".env.local") ? parseEnv(fs.readFileSync(".env.local", "utf8")) : {};
+    const url = databaseUrlSchema.safeParse(process.env.DATABASE_URL || local.DATABASE_URL);
+    if (!url.success) throw new Error(`DATABASE_URL ${url.error.issues[0].message}. Add it to .env.local; see README.md.`);
+    const database = openDatabase(url.data);
+    try {
+      await database.migrate();
+      await task(database.db);
+    } finally {
+      await database.close();
+    }
+  } catch (error) {
+    // The driver's own message is the useful one; drizzle wraps it in the SQL text.
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+    console.error(`Failed: ${cause instanceof Error ? cause.message || (cause as { code?: string }).code : cause}`);
+    process.exitCode = 1;
+  }
 }

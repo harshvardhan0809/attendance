@@ -4,7 +4,6 @@ import path from "node:path";
 import { parseEnv as parseDotEnv } from "node:util";
 import { hash } from "bcryptjs";
 import { isValidDate } from "../lib/dates";
-import { parseEnv } from "../lib/env";
 
 const DEFAULT_START_DATE = "2026-12-20";
 const MIN_BYTES = 8;
@@ -111,7 +110,6 @@ async function main() {
     SESSION_SECRET: randomBytes(32).toString("base64"),
     ATTENDANCE_START_DATE: oldStart && isValidDate(oldStart) ? oldStart : DEFAULT_START_DATE,
   };
-  parseEnv(values);
 
   // Keep any other settings that are already in the file.
   const kept = (existing ?? "")

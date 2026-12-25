@@ -8,7 +8,7 @@ export const SEED_NAMES = ["Sandeep", "Sushil", "Atul", "Satender", "Sonu"];
  * again never duplicates anyone, even after a rename. Returns how many it added.
  */
 export async function seedEmployees(db: Db) {
-  if (await db.select({ id: employees.id }).from(employees).limit(1).get()) return 0;
+  if ((await db.select({ id: employees.id }).from(employees).limit(1)).length > 0) return 0;
   await db.insert(employees).values(SEED_NAMES.map((name, i) => ({ name, sortOrder: i + 1 })));
   return SEED_NAMES.length;
 }

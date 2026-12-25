@@ -7,6 +7,9 @@ import { loginAttempts } from "./db/schema";
 export const MAX_FAILURES = 5;
 export const WINDOW_MS = 15 * 60 * 1000;
 
+/** Any fixed number: it only has to be the same in every server process. */
+const LOGIN_LOCK = 20261220;
+
 export type LoginResult = { ok: true } | { ok: false; reason: "invalid" } | { ok: false; reason: "limited"; minutes: number };
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest();
@@ -23,18 +26,19 @@ export async function attemptLogin(
   password: string,
   now = Date.now(),
 ): Promise<LoginResult> {
-  // The attempt is recorded before the slow bcrypt check, and counting and
-  // recording are one statement, so a burst of parallel requests cannot get
-  // past the limit. Success clears the record.
-  await db.delete(loginAttempts).where(lte(loginAttempts.attemptedAt, new Date(now - WINDOW_MS)));
-  const { rowsAffected } = await db.run(sql`
-    insert into ${loginAttempts} (attempted_at)
-    select ${now} where (select count(*) from ${loginAttempts}) < ${MAX_FAILURES}
-  `);
-  if (rowsAffected === 0) {
-    const oldest = await db.select().from(loginAttempts).orderBy(asc(loginAttempts.attemptedAt)).limit(1).get();
-    const wait = (oldest?.attemptedAt.getTime() ?? now) + WINDOW_MS - now;
-    return { ok: false, reason: "limited", minutes: Math.max(1, Math.ceil(wait / 60_000)) };
+  // The attempt is recorded before the slow bcrypt check, and the lock makes
+  // simultaneous logins take turns here, so a burst of parallel requests cannot
+  // get past the limit. Success clears the record.
+  const blockedUntil = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${LOGIN_LOCK})`);
+    await tx.delete(loginAttempts).where(lte(loginAttempts.attemptedAt, new Date(now - WINDOW_MS)));
+    const recent = await tx.select().from(loginAttempts).orderBy(asc(loginAttempts.attemptedAt));
+    if (recent.length >= MAX_FAILURES) return recent[0].attemptedAt.getTime() + WINDOW_MS;
+    await tx.insert(loginAttempts).values({ attemptedAt: new Date(now) });
+    return null;
+  });
+  if (blockedUntil !== null) {
+    return { ok: false, reason: "limited", minutes: Math.max(1, Math.ceil((blockedUntil - now) / 60_000)) };
   }
 
   // Always run bcrypt, so timing does not reveal whether the username was right.

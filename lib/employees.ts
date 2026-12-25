@@ -10,14 +10,13 @@ export async function listEmployees(db: Db) {
 }
 
 async function nextSortOrder(db: Db) {
-  const row = await db.select({ value: max(employees.sortOrder) }).from(employees).get();
+  const [row] = await db.select({ value: max(employees.sortOrder) }).from(employees);
   return (row?.value ?? 0) + 1;
 }
 
 function rethrowDuplicateCode(error: unknown, code: string | null): never {
-  // The local and hosted drivers use different error codes, but the same SQLite message.
   for (let e = error; e instanceof Error; e = e.cause) {
-    if (e.message.includes("UNIQUE constraint failed: employees.employee_code")) {
+    if ((e as { code?: string }).code === "23505") {
       throw new UserError(`Employee code "${code}" is already in use.`);
     }
   }
@@ -34,8 +33,8 @@ export async function addEmployee(db: Db, details: Details) {
 
 export async function updateEmployee(db: Db, { id, ...details }: Details & { id: number }) {
   try {
-    const { rowsAffected } = await db.update(employees).set(details).where(eq(employees.id, id));
-    if (rowsAffected === 0) throw new UserError("That employee no longer exists. Reload the page.");
+    const changed = await db.update(employees).set(details).where(eq(employees.id, id)).returning({ id: employees.id });
+    if (changed.length === 0) throw new UserError("That employee no longer exists. Reload the page.");
   } catch (error) {
     rethrowDuplicateCode(error, details.employeeCode);
   }
@@ -61,10 +60,10 @@ export async function addEmployees(db: Db, names: string[]) {
 
 /** Swaps an active employee with the nearest active one above or below. */
 export async function moveEmployee(db: Db, id: number, direction: "up" | "down") {
-  const current = await db.select().from(employees).where(eq(employees.id, id)).get();
+  const [current] = await db.select().from(employees).where(eq(employees.id, id));
   if (!current) throw new UserError("That employee no longer exists. Reload the page.");
   const up = direction === "up";
-  const neighbour = await db
+  const [neighbour] = await db
     .select()
     .from(employees)
     .where(
@@ -74,18 +73,16 @@ export async function moveEmployee(db: Db, id: number, direction: "up" | "down")
       ),
     )
     .orderBy(up ? desc(employees.sortOrder) : asc(employees.sortOrder))
-    .limit(1)
-    .get();
+    .limit(1);
   if (!neighbour) return;
-  // A batch is one transaction, so both rows change or neither does.
-  await db.batch([
-    db.update(employees).set({ sortOrder: neighbour.sortOrder }).where(eq(employees.id, current.id)),
-    db.update(employees).set({ sortOrder: current.sortOrder }).where(eq(employees.id, neighbour.id)),
-  ]);
+  await db.transaction(async (tx) => {
+    await tx.update(employees).set({ sortOrder: neighbour.sortOrder }).where(eq(employees.id, current.id));
+    await tx.update(employees).set({ sortOrder: current.sortOrder }).where(eq(employees.id, neighbour.id));
+  });
 }
 
 /** Deactivating keeps every attendance mark. */
 export async function setEmployeeActive(db: Db, id: number, active: boolean) {
-  const { rowsAffected } = await db.update(employees).set({ active }).where(eq(employees.id, id));
-  if (rowsAffected === 0) throw new UserError("That employee no longer exists. Reload the page.");
+  const changed = await db.update(employees).set({ active }).where(eq(employees.id, id)).returning({ id: employees.id });
+  if (changed.length === 0) throw new UserError("That employee no longer exists. Reload the page.");
 }
