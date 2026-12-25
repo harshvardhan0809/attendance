@@ -2,7 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Stop `next dev` from writing AGENTS.md into the project.
   agentRules: false,
+  experimental: { agentUpgrade: false },
   // Next's dev server prints server action arguments by default. The login
   // action receives the password, so this must stay off.
   logging: { serverFunctions: false },
