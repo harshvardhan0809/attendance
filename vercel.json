@@ -2,5 +2,5 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "buildCommand": "npm run db:setup && npm run build",
-  "regions": ["bom1"]
+  "regions": ["dub1"]
 }

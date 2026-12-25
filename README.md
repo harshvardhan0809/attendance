@@ -67,7 +67,7 @@ Both commands use the `DATABASE_URL` in `.env.local`, so they work on the live d
 
 - Your computer and the website use the same database, so marks made in either place are real.
 - Preview deployments with the same variables also use it. Limit the variables to Production if you use branches.
-- `vercel.json` runs the app in Mumbai (`bom1`). Create the Supabase project in Mumbai too, or change the region to match, because distance makes every save slower.
+- `vercel.json` runs the app in Dublin (`dub1`), next to the Supabase project in Ireland (`eu-west-1`). If you move the project, change the region to match, because distance makes every save slower.
 - Supabase pauses free projects after about a week without use. Open the Supabase dashboard to resume it.
 - The tables have row level security on and no policies, so Supabase's public API keys cannot read them. Leave it on.
 
