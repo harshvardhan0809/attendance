@@ -8,7 +8,7 @@ export async function withDatabase(task: (db: Db) => Promise<void>) {
   try {
     const local: NodeJS.Dict<string> = fs.existsSync(".env.local") ? parseEnv(fs.readFileSync(".env.local", "utf8")) : {};
     const url = databaseUrlSchema.safeParse(process.env.DATABASE_URL || local.DATABASE_URL);
-    if (!url.success) throw new Error(`DATABASE_URL ${url.error.issues[0].message}. Add it to .env.local; see README.md.`);
+    if (!url.success) throw new Error(`DATABASE_URL ${url.error.issues[0].message}. Run "npm run setup-database".`);
     const database = openDatabase(url.data);
     try {
       await database.migrate();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as d from "@/lib/dates";
 import { attendanceRate, countMarks, daysWorked, formatRate, peoplePresent, type Mark } from "@/lib/marks";
+import { parseAddress } from "@/lib/db/address";
 import { rangeSchema, setMarkSchema } from "@/lib/validation";
 import { START } from "./helpers";
 
@@ -81,5 +82,23 @@ describe("validation", () => {
   it("rejects unknown marks", () => {
     expect(setMarkSchema.safeParse({ employeeId: 1, date: START, status: "X" }).success).toBe(false);
     expect(setMarkSchema.safeParse({ employeeId: 1, date: START, status: null }).success).toBe(true);
+  });
+});
+
+describe("Supabase address", () => {
+  const pooler = "aws-0-ap-south-1.pooler.supabase.com";
+  it("fills in the password safely and uses the transaction port", () => {
+    const address = parseAddress(` DATABASE_URL="postgresql://postgres.abc:[YOUR-PASSWORD]@${pooler}:5432/postgres" `);
+    expect(address.password).toBeNull();
+    const url = address.withPassword("p@s/s$w#d");
+    expect(url).toBe(`postgresql://postgres.abc:p%40s%2Fs%24w%23d@${pooler}:6543/postgres`);
+    expect(decodeURIComponent(new URL(url).password)).toBe("p@s/s$w#d");
+  });
+  it("finds a password that is already in the address", () => {
+    expect(parseAddress(`postgresql://postgres.abc:a@b/c@${pooler}:6543/postgres`).password).toBe("a@b/c");
+  });
+  it("refuses other addresses", () => {
+    expect(() => parseAddress("https://abc.supabase.co")).toThrow(/not a database address/);
+    expect(() => parseAddress("postgresql://postgres:x@db.abc.supabase.co:5432/postgres")).toThrow(/Transaction pooler/);
   });
 });

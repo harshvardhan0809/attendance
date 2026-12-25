@@ -42,7 +42,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     const lines = result.error.issues.map((issue) => `  - ${issue.path.join(".")} ${issue.message}`);
     throw new EnvError(
       `Environment is not configured correctly:\n${lines.join("\n")}\n` +
-        "Run `npm run setup-admin` to create .env.local, or see .env.example.",
+        "Run `npm run setup-admin` for the login and `npm run setup-database` for the database.",
     );
   }
   const env = result.data;

@@ -8,22 +8,15 @@ Built with Next.js, TypeScript, Tailwind and Drizzle. The data is stored in a Su
 
 You need Node.js 22 or later and a [Supabase](https://supabase.com) project.
 
-1. In Supabase, open your project, click **Connect**, and copy the **Transaction pooler** address (port 6543). Put your database password in place of `[YOUR-PASSWORD]`. If the password has characters such as `@`, `#`, `/` or `$`, it is easiest to reset it to one with only letters and digits.
-2. Run:
+```sh
+npm install
+npm run setup-admin      # asks for a username and password
+npm run setup-database   # asks for the Supabase address and database password
+npm run build
+npm start                # http://localhost:3000
+```
 
-   ```sh
-   npm install
-   npm run setup-admin   # asks for a username and password, writes .env.local
-   ```
-
-3. Add the address to `.env.local` as a line `DATABASE_URL=postgresql://...`.
-4. Run:
-
-   ```sh
-   npm run db:setup      # creates the tables and adds the first employees
-   npm run build
-   npm start             # http://localhost:3000
-   ```
+For `setup-database`, open your Supabase project and go to **Connect > Direct (Connection string) > Transaction pooler**, then copy the address. The command tests the connection, saves it as `DATABASE_URL` in `.env.local`, creates the tables and adds the first employees.
 
 `npm run db:setup` is safe to run again. It adds the starting employees only while the employee list is empty.
 

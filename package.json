@@ -13,7 +13,8 @@
     "db:generate": "drizzle-kit generate",
     "db:setup": "tsx scripts/db-setup.ts",
     "db:backup": "tsx scripts/db-backup.ts",
-    "db:restore": "tsx scripts/db-restore.ts"
+    "db:restore": "tsx scripts/db-restore.ts",
+    "setup-database": "tsx scripts/setup-database.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
