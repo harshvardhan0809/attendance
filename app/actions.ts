@@ -1,0 +1,53 @@
+"use server";
+
+import * as attendance from "@/lib/attendance";
+import { runAction } from "@/lib/action";
+import { getDb } from "@/lib/db";
+import * as employees from "@/lib/employees";
+import { getEnv } from "@/lib/env";
+import {
+  bulkAddSchema,
+  employeeSchema,
+  markAllSchema,
+  moveEmployeeSchema,
+  setActiveSchema,
+  setMarkSchema,
+  undoMarkAllSchema,
+  updateEmployeeSchema,
+} from "@/lib/validation";
+
+export async function setMarkAction(input: unknown) {
+  return runAction(setMarkSchema, input, (data) => attendance.setMark(getDb(), getEnv().startDate, data));
+}
+
+export async function markAllPresentAction(input: unknown) {
+  return runAction(markAllSchema, input, ({ date }) =>
+    attendance.markAllPresent(getDb(), getEnv().startDate, date),
+  );
+}
+
+export async function undoMarkAllPresentAction(input: unknown) {
+  return runAction(undoMarkAllSchema, input, ({ date, employeeIds }) =>
+    attendance.undoMarkAllPresent(getDb(), date, employeeIds),
+  );
+}
+
+export async function addEmployeeAction(input: unknown) {
+  return runAction(employeeSchema, input, (data) => employees.addEmployee(getDb(), data));
+}
+
+export async function updateEmployeeAction(input: unknown) {
+  return runAction(updateEmployeeSchema, input, (data) => employees.updateEmployee(getDb(), data));
+}
+
+export async function bulkAddEmployeesAction(input: unknown) {
+  return runAction(bulkAddSchema, input, ({ names }) => employees.addEmployees(getDb(), names));
+}
+
+export async function moveEmployeeAction(input: unknown) {
+  return runAction(moveEmployeeSchema, input, ({ id, direction }) => employees.moveEmployee(getDb(), id, direction));
+}
+
+export async function setEmployeeActiveAction(input: unknown) {
+  return runAction(setActiveSchema, input, ({ id, active }) => employees.setEmployeeActive(getDb(), id, active));
+}
