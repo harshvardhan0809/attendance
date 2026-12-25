@@ -26,6 +26,8 @@ export default async function SummaryPage({
   const range = { from: text(params.from, fallback.from), to: text(params.to, fallback.to) };
   const parsed = rangeSchema(startDate).safeParse(range);
 
+  const summary = parsed.success ? await getSummary(await getDb(), range.from, range.to) : null;
+
   return (
     <PageShell>
       <h1 className="mb-4 text-lg font-semibold">Summary</h1>
@@ -45,18 +47,18 @@ export default async function SummaryPage({
           </a>
         )}
       </form>
-      {parsed.success ? (
-        <SummaryTable {...getSummary(getDb(), range.from, range.to)} />
+      {summary ? (
+        <SummaryTable {...summary} />
       ) : (
         <p role="alert" className="rounded-md bg-red-100 px-3 py-2 text-sm text-red-900">
-          {parsed.error.issues[0].message}
+          {parsed.error?.issues[0].message}
         </p>
       )}
     </PageShell>
   );
 }
 
-function SummaryTable({ months, rows }: ReturnType<typeof getSummary>) {
+function SummaryTable({ months, rows }: Awaited<ReturnType<typeof getSummary>>) {
   if (rows.length === 0) return <p className="text-gray-700">No employees to show for these dates.</p>;
   return (
     <>

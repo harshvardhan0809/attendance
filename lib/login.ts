@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { compare, truncates } from "bcryptjs";
-import { asc, lte } from "drizzle-orm";
+import { asc, lte, sql } from "drizzle-orm";
 import type { Db } from "./db/open";
 import { loginAttempts } from "./db/schema";
 
@@ -23,18 +23,18 @@ export async function attemptLogin(
   password: string,
   now = Date.now(),
 ): Promise<LoginResult> {
-  // The attempt is recorded before the slow bcrypt check, so a burst of
-  // parallel requests cannot get past the limit. Success clears the record.
-  const blockedUntil = db.transaction((tx) => {
-    tx.delete(loginAttempts).where(lte(loginAttempts.attemptedAt, new Date(now - WINDOW_MS))).run();
-    const recent = tx.select().from(loginAttempts).orderBy(asc(loginAttempts.attemptedAt)).all();
-    if (recent.length >= MAX_FAILURES) return recent[0].attemptedAt.getTime() + WINDOW_MS;
-    tx.insert(loginAttempts).values({ attemptedAt: new Date(now) }).run();
-    return null;
-  }, { behavior: "immediate" });
-
-  if (blockedUntil !== null) {
-    return { ok: false, reason: "limited", minutes: Math.max(1, Math.ceil((blockedUntil - now) / 60_000)) };
+  // The attempt is recorded before the slow bcrypt check, and counting and
+  // recording are one statement, so a burst of parallel requests cannot get
+  // past the limit. Success clears the record.
+  await db.delete(loginAttempts).where(lte(loginAttempts.attemptedAt, new Date(now - WINDOW_MS)));
+  const { rowsAffected } = await db.run(sql`
+    insert into ${loginAttempts} (attempted_at)
+    select ${now} where (select count(*) from ${loginAttempts}) < ${MAX_FAILURES}
+  `);
+  if (rowsAffected === 0) {
+    const oldest = await db.select().from(loginAttempts).orderBy(asc(loginAttempts.attemptedAt)).limit(1).get();
+    const wait = (oldest?.attemptedAt.getTime() ?? now) + WINDOW_MS - now;
+    return { ok: false, reason: "limited", minutes: Math.max(1, Math.ceil(wait / 60_000)) };
   }
 
   // Always run bcrypt, so timing does not reveal whether the username was right.
@@ -43,6 +43,6 @@ export async function attemptLogin(
   const usernameMatches = sameText(username, account.username);
   if (!passwordMatches || !usernameMatches) return { ok: false, reason: "invalid" };
 
-  db.delete(loginAttempts).run();
+  await db.delete(loginAttempts);
   return { ok: true };
 }

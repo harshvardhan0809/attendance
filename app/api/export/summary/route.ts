@@ -11,6 +11,6 @@ export async function GET(request: Request) {
   const parsed = rangeSchema(getEnv().startDate).safeParse({ from: params.get("from"), to: params.get("to") });
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0].message }, { status: 400 });
   const { from, to } = parsed.data;
-  const { months, rows } = getSummary(getDb(), from, to);
+  const { months, rows } = await getSummary(await getDb(), from, to);
   return xlsxResponse(await summaryWorkbook(from, to, months, rows), `attendance-summary-${from}-to-${to}.xlsx`);
 }

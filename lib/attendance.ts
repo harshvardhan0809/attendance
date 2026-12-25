@@ -19,22 +19,24 @@ function assertOpenDate(date: DateKey, startDate: DateKey) {
 }
 
 /** Active employees, plus inactive ones that have a mark inside the range. */
-export function getRows(db: Db, from: DateKey, to: DateKey): Row[] {
+export async function getRows(db: Db, from: DateKey, to: DateKey): Promise<Row[]> {
   const inRange = between(attendance.date, from, to);
   const marked = db.select({ id: attendance.employeeId }).from(attendance).where(inRange);
-  const people = db
-    .select()
-    .from(employees)
-    .where(or(eq(employees.active, true), inArray(employees.id, marked)))
-    .orderBy(asc(employees.sortOrder), asc(employees.id))
-    .all();
+  const [people, found] = await db.batch([
+    db
+      .select()
+      .from(employees)
+      .where(or(eq(employees.active, true), inArray(employees.id, marked)))
+      .orderBy(asc(employees.sortOrder), asc(employees.id)),
+    db.select().from(attendance).where(inRange),
+  ]);
   const rows = new Map<number, Row>(
     people.map((e) => [
       e.id,
       { id: e.id, name: e.name, employeeCode: e.employeeCode, department: e.department, active: e.active, marks: {} },
     ]),
   );
-  for (const m of db.select().from(attendance).where(inRange).all()) {
+  for (const m of found) {
     const row = rows.get(m.employeeId);
     if (row) row.marks[m.date] = m.status;
   }
@@ -47,58 +49,58 @@ export function getMonthRows(db: Db, month: MonthKey, startDate: DateKey) {
 }
 
 /** Sets one mark, or clears it when status is null. */
-export function setMark(
+export async function setMark(
   db: Db,
   startDate: DateKey,
   input: { employeeId: number; date: DateKey; status: Mark | null },
 ) {
   const { employeeId, date, status } = input;
   assertOpenDate(date, startDate);
-  if (!db.select({ id: employees.id }).from(employees).where(eq(employees.id, employeeId)).get()) {
+  if (!(await db.select({ id: employees.id }).from(employees).where(eq(employees.id, employeeId)).get())) {
     throw new UserError("That employee no longer exists. Reload the page.");
   }
   if (status === null) {
-    db.delete(attendance).where(and(eq(attendance.employeeId, employeeId), eq(attendance.date, date))).run();
+    await db.delete(attendance).where(and(eq(attendance.employeeId, employeeId), eq(attendance.date, date)));
     return;
   }
   const updatedAt = new Date();
-  db.insert(attendance)
+  await db
+    .insert(attendance)
     .values({ employeeId, date, status, updatedAt })
-    .onConflictDoUpdate({ target: [attendance.employeeId, attendance.date], set: { status, updatedAt } })
-    .run();
+    .onConflictDoUpdate({ target: [attendance.employeeId, attendance.date], set: { status, updatedAt } });
 }
 
 /** Marks active employees present where the day is blank. Returns the ids it filled. */
-export function markAllPresent(db: Db, startDate: DateKey, date: DateKey): number[] {
+export async function markAllPresent(db: Db, startDate: DateKey, date: DateKey): Promise<number[]> {
   assertOpenDate(date, startDate);
-  return db.transaction((tx) => {
-    const people = tx.select({ id: employees.id }).from(employees).where(eq(employees.active, true)).all();
-    if (people.length === 0) return [];
-    return tx
-      .insert(attendance)
-      .values(people.map((e) => ({ employeeId: e.id, date, status: "P" as const, updatedAt: new Date() })))
-      .onConflictDoNothing()
-      .returning({ id: attendance.employeeId })
-      .all()
-      .map((r) => r.id);
-  });
+  const people = await db.select({ id: employees.id }).from(employees).where(eq(employees.active, true));
+  if (people.length === 0) return [];
+  const filled = await db
+    .insert(attendance)
+    .values(people.map((e) => ({ employeeId: e.id, date, status: "P" as const, updatedAt: new Date() })))
+    .onConflictDoNothing()
+    .returning({ id: attendance.employeeId });
+  return filled.map((r) => r.id);
 }
 
 /** Clears the given marks if they are still Present. Returns the ids it cleared. */
-export function undoMarkAllPresent(db: Db, date: DateKey, employeeIds: number[]): number[] {
-  return db
+export async function undoMarkAllPresent(db: Db, date: DateKey, employeeIds: number[]): Promise<number[]> {
+  const cleared = await db
     .delete(attendance)
     .where(and(eq(attendance.date, date), eq(attendance.status, "P"), inArray(attendance.employeeId, employeeIds)))
-    .returning({ id: attendance.employeeId })
-    .all()
-    .map((r) => r.id);
+    .returning({ id: attendance.employeeId });
+  return cleared.map((r) => r.id);
 }
 
 export type SummaryRow = Omit<Row, "marks"> & { byMonth: Record<MonthKey, number>; counts: Counts; worked: number };
 
-export function getSummary(db: Db, from: DateKey, to: DateKey): { months: MonthKey[]; rows: SummaryRow[] } {
+export async function getSummary(
+  db: Db,
+  from: DateKey,
+  to: DateKey,
+): Promise<{ months: MonthKey[]; rows: SummaryRow[] }> {
   const months = monthsBetween(from, to);
-  const rows = getRows(db, from, to).map(({ marks, ...person }) => {
+  const rows = (await getRows(db, from, to)).map(({ marks, ...person }) => {
     const entries = Object.entries(marks);
     const counts = countMarks(entries.map(([, mark]) => mark));
     const byMonth = Object.fromEntries(

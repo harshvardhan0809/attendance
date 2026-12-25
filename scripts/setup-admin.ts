@@ -7,7 +7,7 @@ import { isValidDate } from "../lib/dates";
 import { parseEnv } from "../lib/env";
 
 const DEFAULT_START_DATE = "2026-12-20";
-const MIN_BYTES = 12;
+const MIN_BYTES = 8;
 const MAX_BYTES = 72;
 const file = path.resolve(".env.local");
 

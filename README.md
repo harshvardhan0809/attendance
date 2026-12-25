@@ -2,7 +2,7 @@
 
 A small attendance app for one admin: a monthly grid, a one-day view for phones, an employee list, a summary, and Excel export.
 
-Built with Next.js, TypeScript, Tailwind, SQLite and Drizzle.
+Built with Next.js, TypeScript, Tailwind, SQLite and Drizzle. On your computer the data is a local SQLite file; on Vercel it is a hosted SQLite database at Turso.
 
 ## Set up
 
@@ -30,14 +30,15 @@ For development, use `npm run dev` instead of the last two commands.
 | `ADMIN_PASSWORD_HASH_B64` | bcrypt hash of the password, base64-encoded |
 | `SESSION_SECRET` | Random key that encrypts the session cookie |
 | `ATTENDANCE_START_DATE` | First date that can be marked, `2026-12-20` |
-| `DATABASE_FILE` | Optional. Defaults to `./data/attendance.db` |
+| `TURSO_DATABASE_URL` | Required on Vercel. Locally it defaults to `file:./data/attendance.db` |
+| `TURSO_AUTH_TOKEN` | Required with a hosted database |
 
 Never commit `.env.local`.
 
 ## Change the password
 
 1. Run `npm run setup-admin` and answer `y` to replace the login.
-2. Restart the app.
+2. Restart the app. On Vercel, copy the new `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH_B64` and `SESSION_SECRET` into the project's environment variables, then redeploy.
 
 This also creates a new session key, so every device is logged out. Attendance data is not touched.
 
@@ -49,27 +50,32 @@ After 5 failed logins within 15 minutes, all logins are blocked until the oldest
 
 ```sh
 npm run db:backup
+npm run db:restore -- data/backups/<file>.db
 ```
 
-This saves a dated copy in `data/backups/`, and it is safe while the app is running. Copy backups to another machine too. Do not copy only `attendance.db` from a running app, because recent changes may still be in `attendance.db-wal`.
+A backup saves a dated copy in `data/backups/`, and it is safe while the app is in use. Restoring replaces all employees and marks, and asks first.
 
-To restore:
+Both commands use the local database. For the hosted one, set its address and token for that command:
 
-1. Stop the app.
-2. Delete `data/attendance.db-wal` and `data/attendance.db-shm` if they exist.
-3. Copy the backup over `data/attendance.db`.
-4. Start the app.
+```sh
+TURSO_DATABASE_URL=libsql://... TURSO_AUTH_TOKEN=... npm run db:backup
+```
 
-## Deploy
+To move local data to the hosted database, make a local backup, then restore it with those two variables set.
 
-SQLite is a file, so the app needs **one server with a persistent disk**: a VPS, or a container host with a mounted volume. It does not work on hosts with temporary or shared-nothing disks, such as Vercel or Netlify, where the data would be lost.
+## Deploy with GitHub and Vercel
 
-- Run one instance only.
-- If the volume is mounted elsewhere, set `DATABASE_FILE` to a path on it.
-- Provide the four required variables through the host's secret settings, or run `npm run setup-admin` on the server.
-- Serve it over HTTPS. In production the session cookie is sent only over HTTPS, so login does not work over plain `http://`. Chrome and Firefox make an exception for `localhost`; Safari may not.
-- A reverse proxy must pass the original `Host` header, or set `X-Forwarded-Host`. Otherwise saving is refused as cross-site.
-- Pending migrations are applied automatically when the server starts. Back up before you update.
+SQLite needs a persistent disk, and Vercel does not have one. The app therefore uses Turso there, and refuses to start on Vercel without it.
+
+1. Run `npm run setup-admin` on your computer.
+2. Push this repository to a **private** GitHub repository.
+3. Create a database at [turso.tech](https://turso.tech), in Mumbai if offered, and create an access token for it.
+4. In Vercel, import the GitHub repository. Before deploying, add these environment variables: the four from `.env.local`, plus `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+5. Deploy. The build creates the tables and adds the starting employees.
+
+After that, every push to `main` deploys automatically, and each deploy applies new migrations. Preview deployments that have the same variables use the same database, so limit the variables to Production if you use branches.
+
+To host it on a server with a persistent disk instead, run it as in "Set up" behind HTTPS and keep `data/` on that disk. The session cookie needs HTTPS in production.
 
 ## Development
 

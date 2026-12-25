@@ -13,13 +13,13 @@ export type ActionResult<T = undefined> = { ok: true; data: T } | { ok: false; e
 export async function runAction<S extends z.ZodType, T>(
   schema: S,
   input: unknown,
-  work: (data: z.output<S>) => T,
+  work: (data: z.output<S>) => Promise<T>,
 ): Promise<ActionResult<T>> {
   if (!(await isLoggedIn())) return { ok: false, error: "You are logged out. Reload the page and log in again." };
   const parsed = schema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
   try {
-    const data = work(parsed.data);
+    const data = await work(parsed.data);
     // Also drops pages the browser cached, so moving back never shows old marks.
     revalidatePath("/", "layout");
     return { ok: true, data };

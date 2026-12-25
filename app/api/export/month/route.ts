@@ -14,6 +14,6 @@ export async function GET(request: Request) {
     .safeParse(new URL(request.url).searchParams.get("month"));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0].message }, { status: 400 });
   const month = parsed.data;
-  const rows = getMonthRows(getDb(), month, startDate);
+  const rows = await getMonthRows(await getDb(), month, startDate);
   return xlsxResponse(await monthWorkbook(month, visibleDates(month, startDate), rows), `attendance-${month}.xlsx`);
 }

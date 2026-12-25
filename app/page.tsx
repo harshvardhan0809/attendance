@@ -27,6 +27,8 @@ export default async function AttendancePage({
   const dates = visibleDates(month, startDate);
   const initialDay = [params.day, today].find((d): d is string => typeof d === "string" && dates.includes(d)) ?? dates[0];
 
+  const rows = await getMonthRows(await getDb(), month, startDate);
+
   return (
     <PageShell>
       <AttendanceBoard
@@ -36,7 +38,7 @@ export default async function AttendancePage({
         startDate={startDate}
         today={today}
         initialDay={initialDay}
-        rows={getMonthRows(getDb(), month, startDate)}
+        rows={rows}
       />
     </PageShell>
   );

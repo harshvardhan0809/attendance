@@ -1,22 +1,15 @@
 import fs from "node:fs";
-import path from "node:path";
-import Database from "better-sqlite3";
-import { databaseFile } from "./database-file";
+import { attendance, employees } from "../lib/db/schema";
+import { databaseSettings, openMigrated, run } from "./database";
 
-async function main() {
-  const file = databaseFile();
-  const directory = path.join(path.dirname(file), "backups");
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-  const target = path.join(directory, `attendance-${stamp}.db`);
-  const db = new Database(file, { fileMustExist: true });
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  // SQLite's own backup is consistent even while the app is running.
-  await db.backup(target);
-  db.close();
-  console.log(`Backup saved: ${target}`);
-}
-
-main().catch((error) => {
-  console.error(`Backup failed: ${error instanceof Error ? error.message : error}`);
-  process.exit(1);
+run(async () => {
+  const source = await openMigrated(databaseSettings());
+  // One batch is one transaction, so the copy is consistent while the app is in use.
+  const [people, marks] = await source.batch([source.select().from(employees), source.select().from(attendance)]);
+  fs.mkdirSync("data/backups", { recursive: true, mode: 0o700 });
+  const file = `data/backups/attendance-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.db`;
+  const target = await openMigrated({ url: `file:${file}` });
+  for (let i = 0; i < people.length; i += 500) await target.insert(employees).values(people.slice(i, i + 500));
+  for (let i = 0; i < marks.length; i += 500) await target.insert(attendance).values(marks.slice(i, i + 500));
+  console.log(`Backup saved: ${file} (${people.length} employees, ${marks.length} marks)`);
 });

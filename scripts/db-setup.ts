@@ -1,8 +1,8 @@
-import { openDatabase } from "../lib/db/open";
 import { seedEmployees } from "../lib/db/seed";
-import { databaseFile } from "./database-file";
+import { databaseSettings, openMigrated, run } from "./database";
 
-const file = databaseFile();
-const added = seedEmployees(openDatabase(file));
-console.log(`Database ready: ${file}`);
-console.log(added ? `Added ${added} employees.` : "Employees already exist, so none were added.");
+run(async () => {
+  const added = await seedEmployees(await openMigrated(databaseSettings()));
+  console.log("Database ready.");
+  console.log(added ? `Added ${added} employees.` : "Employees already exist, so none were added.");
+});

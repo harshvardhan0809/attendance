@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Employees" };
 
 export default async function EmployeesPage() {
   await requireLogin();
-  const people = listEmployees(getDb()).map(({ id, name, employeeCode, department, active }) => ({
+  const people = (await listEmployees(await getDb())).map(({ id, name, employeeCode, department, active }) => ({
     id,
     name,
     employeeCode,

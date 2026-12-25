@@ -28,13 +28,13 @@ vi.stubEnv("ADMIN_USERNAME", "admin");
 vi.stubEnv("ADMIN_PASSWORD_HASH_B64", Buffer.from(HASH).toString("base64"));
 vi.stubEnv("SESSION_SECRET", Buffer.alloc(32, 7).toString("base64"));
 vi.stubEnv("ATTENDANCE_START_DATE", "2026-12-20");
-vi.stubEnv("DATABASE_FILE", ":memory:");
 
+const { seededDb } = await import("./helpers");
+const db = await seededDb();
+vi.doMock("@/lib/db", () => ({ getDb: async () => db }));
 const actions = await import("@/app/actions");
 const { loginAction, logoutAction } = await import("@/app/login/actions");
-const { getDb } = await import("@/lib/db");
 const { attendance, loginAttempts } = await import("@/lib/db/schema");
-const { seedEmployees } = await import("@/lib/db/seed");
 const { EnvError, parseEnv } = await import("@/lib/env");
 const { attemptLogin, WINDOW_MS } = await import("@/lib/login");
 const monthRoute = await import("@/app/api/export/month/route");
@@ -49,12 +49,11 @@ const form = (username: string, password: string) => {
 };
 const login = () => expect(loginAction(null, form("admin", PASSWORD))).rejects.toThrow("REDIRECT /");
 
-beforeEach(() => {
+beforeEach(async () => {
   jar.clear();
   cookieOptions.length = 0;
-  getDb().delete(loginAttempts).run();
-  getDb().delete(attendance).run();
-  seedEmployees(getDb());
+  await db.delete(loginAttempts);
+  await db.delete(attendance);
 });
 
 describe("login", () => {
@@ -75,7 +74,7 @@ describe("login", () => {
   });
   it("rejects a password that only matches in the first 72 bytes", async () => {
     const long = "x".repeat(72);
-    const result = await attemptLogin(getDb(), { username: "admin", passwordHash: hashSync(long, 12) }, "admin", `${long}y`);
+    const result = await attemptLogin(db, { username: "admin", passwordHash: hashSync(long, 12) }, "admin", `${long}y`);
     expect(result.ok).toBe(false);
   });
 });
@@ -84,23 +83,23 @@ describe("rate limit", () => {
   it("blocks after 5 failures, even with the right password, for 15 minutes", async () => {
     const now = Date.now();
     for (let i = 0; i < 5; i++) {
-      expect(await attemptLogin(getDb(), account, "admin", "wrong", now)).toEqual({ ok: false, reason: "invalid" });
+      expect(await attemptLogin(db, account, "admin", "wrong", now)).toEqual({ ok: false, reason: "invalid" });
     }
-    expect(await attemptLogin(getDb(), account, "admin", PASSWORD, now + 1000)).toEqual({
+    expect(await attemptLogin(db, account, "admin", PASSWORD, now + 1000)).toEqual({
       ok: false,
       reason: "limited",
       minutes: 15,
     });
-    expect(await attemptLogin(getDb(), account, "admin", PASSWORD, now + WINDOW_MS)).toEqual({ ok: true });
+    expect(await attemptLogin(db, account, "admin", PASSWORD, now + WINDOW_MS)).toEqual({ ok: true });
   }, 20_000);
   it("cannot be passed by sending attempts in parallel", async () => {
-    const results = await Promise.all(Array.from({ length: 8 }, () => attemptLogin(getDb(), account, "admin", "wrong")));
+    const results = await Promise.all(Array.from({ length: 8 }, () => attemptLogin(db, account, "admin", "wrong")));
     expect(results.filter((r) => !r.ok && r.reason === "limited")).toHaveLength(3);
   }, 20_000);
   it("starts again after a successful login", async () => {
-    for (let i = 0; i < 4; i++) await attemptLogin(getDb(), account, "admin", "wrong");
-    await attemptLogin(getDb(), account, "admin", PASSWORD);
-    expect(await attemptLogin(getDb(), account, "admin", "wrong")).toEqual({ ok: false, reason: "invalid" });
+    for (let i = 0; i < 4; i++) await attemptLogin(db, account, "admin", "wrong");
+    await attemptLogin(db, account, "admin", PASSWORD);
+    expect(await attemptLogin(db, account, "admin", "wrong")).toEqual({ ok: false, reason: "invalid" });
   }, 20_000);
 });
 
@@ -122,13 +121,13 @@ describe("without a session", () => {
   });
   it.each(Object.keys(valid))("%s is rejected and changes nothing", async (name) => {
     const { employees } = await import("@/lib/db/schema");
-    const before = getDb().select().from(employees).all();
+    const before = await db.select().from(employees).all();
     for (const cookie of [null, "forged"]) {
       if (cookie) jar.set("attendance_session", cookie);
       expect(await all[name](valid[name])).toMatchObject({ ok: false, error: expect.stringContaining("logged out") });
     }
-    expect(getDb().select().from(employees).all()).toEqual(before);
-    expect(getDb().select().from(attendance).all()).toEqual([]);
+    expect(await db.select().from(employees).all()).toEqual(before);
+    expect(await db.select().from(attendance).all()).toEqual([]);
   });
   it("export routes return 401", async () => {
     expect((await monthRoute.GET(new Request("http://x/?month=2026-12"))).status).toBe(401);
@@ -184,6 +183,19 @@ describe("env", () => {
       expect(message).not.toContain(secret);
       for (const name of ["ADMIN_PASSWORD_HASH_B64", "SESSION_SECRET", "ATTENDANCE_START_DATE"]) expect(message).toContain(name);
     }
+  });
+  it("refuses a local database file on Vercel, and a hosted one without a token", () => {
+    const good = {
+      ADMIN_USERNAME: "admin",
+      ADMIN_PASSWORD_HASH_B64: Buffer.from(HASH).toString("base64"),
+      SESSION_SECRET: Buffer.alloc(32, 7).toString("base64"),
+      ATTENDANCE_START_DATE: "2026-12-20",
+    };
+    expect(parseEnv(good).database.url).toBe("file:./data/attendance.db");
+    expect(() => parseEnv({ ...good, VERCEL: "1" })).toThrow(/TURSO_DATABASE_URL must be a Turso/);
+    const hosted = { ...good, VERCEL: "1", TURSO_DATABASE_URL: "libsql://x.turso.io" };
+    expect(() => parseEnv(hosted)).toThrow(/TURSO_AUTH_TOKEN is missing/);
+    expect(parseEnv({ ...hosted, TURSO_AUTH_TOKEN: "t" }).database.authToken).toBe("t");
   });
   it("reports missing variables", () => {
     expect(() => parseEnv({})).toThrow(/ADMIN_USERNAME is missing/);

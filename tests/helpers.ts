@@ -1,10 +1,11 @@
-import { openDatabase } from "@/lib/db/open";
+import { migrateDatabase, openDatabase } from "@/lib/db/open";
 import { seedEmployees } from "@/lib/db/seed";
 
 export const START = "2026-12-20";
 
-export function seededDb() {
-  const db = openDatabase(":memory:");
-  seedEmployees(db);
+export async function seededDb() {
+  const db = await openDatabase({ url: ":memory:" });
+  await migrateDatabase(db);
+  await seedEmployees(db);
   return db;
 }
