@@ -66,6 +66,31 @@ describe("login", () => {
     await expect(logoutAction()).rejects.toThrow("REDIRECT /login");
     expect(jar.size).toBe(0);
   });
+  it("ends after 12 hours, or 30 days when asked to stay logged in", async () => {
+    const works = async () => (await actions.markAllPresentAction({ date: "2026-12-20" })).ok;
+    const hour = 60 * 60 * 1000;
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: start });
+    try {
+      await login();
+      vi.setSystemTime(start + 11 * hour);
+      expect(await works()).toBe(true);
+      vi.setSystemTime(start + 13 * hour);
+      expect(await works()).toBe(false);
+
+      vi.setSystemTime(start);
+      const remembered = form("admin", PASSWORD);
+      remembered.set("remember", "on");
+      await expect(loginAction(null, remembered)).rejects.toThrow("REDIRECT /");
+      expect(cookieOptions.at(-1)).toMatchObject({ httpOnly: true, maxAge: 30 * 24 * 60 * 60 - 60 });
+      vi.setSystemTime(start + 29 * 24 * hour);
+      expect(await works()).toBe(true);
+      vi.setSystemTime(start + 31 * 24 * hour);
+      expect(await works()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("gives the same error for a wrong username and a wrong password", async () => {
     const wrongPassword = await loginAction(null, form("admin", "wrong password 1"));
     const wrongUsername = await loginAction(null, form("nobody", PASSWORD));

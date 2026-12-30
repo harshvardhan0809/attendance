@@ -43,6 +43,10 @@ Never commit `.env.local`.
 
 This also creates a new session key, so every device is logged out. Attendance data is not touched.
 
+## Staying logged in
+
+A login lasts 12 hours, or 30 days if you tick **Keep me logged in** on the login page. Use that only on your own devices. If you lose a device, run `npm run setup-admin` and update Vercel as described above, which logs out every device.
+
 ## Login limit
 
 After 5 failed logins within 15 minutes, all logins are blocked until the oldest failure is 15 minutes old. The limit covers the whole site, so someone who keeps guessing can also keep you from logging in. Sessions that are already open keep working. If the app is on the public internet, consider a VPN or an access proxy in front of it.

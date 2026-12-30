@@ -24,7 +24,7 @@ export async function loginAction(_previous: LoginState, form: FormData): Promis
           : "Wrong username or password.",
     };
   }
-  await startSession();
+  await startSession(form.get("remember") === "on");
   redirect("/");
 }
 
